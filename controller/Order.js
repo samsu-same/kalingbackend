@@ -43,56 +43,76 @@ const transporter = require('../services/common');
 
 
 
+
 exports.createOrder = async (req, res) => {
   try {
     const order = req.body;
+
     order.orderId = await generateOrderId();
     order.date = moment().format('MMM D, YYYY');
 
-    // 1. SAVE ORDER FIRST
+    // 1. Save order first
     const doc = await new Order(order).save();
+
     console.log('Order saved:', doc.orderId);
 
-    // 2. SEND RESPONSE TO FRONTEND
-    res.status(201).json(doc);
+    // 2. Respond to frontend immediately
+    res.status(201).json({
+      order: doc,
+      message: 'Order placed successfully'
+    });
 
-    // 3. SEND EMAIL AFTER, failure will not cancel order
+    // 3. Send emails asynchronously
     try {
       const user = await User.findById(order.user);
-      if (!user) return;
+
+      if (!user) {
+        console.error('User not found for order:', order.orderId);
+        return;
+      }
 
       const results = await Promise.allSettled([
         transporter.sendMail({
           to: user.email,
           subject: 'Order Placed Successfully',
-          html: userOrderInvoiceMail(order),
+          html: userOrderInvoiceMail(order)
         }),
+
         transporter.sendMail({
           to: 'yingkiongstore@gmail.com',
           subject: 'New Order Received',
-          html: AdminOrderEmail(order),
-        }),
+          html: AdminOrderEmail(order)
+        })
       ]);
 
-      results.forEach((r, i) => {
-        if (r.status === 'rejected') {
-          console.error(`Email ${i === 0 ? 'customer' : 'admin'} failed:`, r.reason);
+      results.forEach((result, index) => {
+        if (result.status === 'rejected') {
+          console.error(
+            `Email ${index === 0 ? 'customer' : 'admin'} failed:`,
+            result.reason
+          );
         } else {
-          console.log(`Email ${i === 0 ? 'customer' : 'admin'} sent`);
+          console.log(
+            `Email ${index === 0 ? 'customer' : 'admin'} sent successfully`
+          );
         }
       });
+
     } catch (emailError) {
-      console.error('Email error, order already saved:', emailError);
+      console.error('Email error:', emailError);
     }
 
   } catch (error) {
     console.error('CREATE ORDER ERROR:', error);
+
     if (!res.headersSent) {
-      res.status(400).json({ message: error.message });
+      res.status(400).json({
+        message: error.message
+      });
     }
   }
 };
-  
+
   exports.FetchAllOrders = async (req, res) => {
     try {
       const page = parseInt(req.query.page) || 1;
