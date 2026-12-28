@@ -9,7 +9,9 @@ const userSchema = new mongoose.Schema({
   password: { type: String, required: true },
   role: { type: String, required: true, default:'user' },
   addresses: { type: [Schema.Types.Mixed] }, 
-  resetPasswordToken: {type: String, default:''}
+  resetPasswordToken: {type: String, default:''},
+   isBlocked: { type: Boolean, default: false },
+   isDeleted: {type: Boolean,default: false}
 },{timestamps: true});
 
 

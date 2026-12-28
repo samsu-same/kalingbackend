@@ -1,18 +1,62 @@
+
 const jwt = require('jsonwebtoken');
+const User = require('../model/UserSchema');
 
-// Middleware to authenticate the token
-exports.authenticateToken = (req, res, next) => {
-  const token = req.cookies.token;
+// Verify login token from cookie
+exports.authenticateToken = async (req, res, next) => {
+  try {
+    const token = req.cookies?.token;
 
-  if (!token) {
-    return res.sendStatus(401);
+    if (!token) {
+      return res.status(401).json({
+        message: 'Unauthorized. Please login.'
+      });
+    }
+
+    const decoded = jwt.verify(
+      token,
+      process.env.JWT_SECRET_KEY
+    );
+
+    if (!decoded.userId) {
+      return res.status(401).json({
+        message: 'Invalid token payload'
+      });
+    }
+
+    const user = await User.findById(decoded.userId)
+      .select('role isBlocked');
+
+    if (!user) {
+      return res.status(401).json({
+        message: 'User not found'
+      });
+    }
+
+    if (user.isBlocked) {
+      return res.status(403).json({
+        message: 'Your account has been blocked'
+      });
+    }
+
+    req.user = decoded;
+    req.currentUser = user;
+
+    next();
+  } catch (error) {
+    return res.status(401).json({
+      message: 'Invalid or expired token'
+    });
+  }
+};
+
+// Allow only admin
+exports.authorizeAdmin = (req, res, next) => {
+  if (!req.currentUser || req.currentUser.role !== 'admin') {
+    return res.status(403).json({
+      message: 'Access denied. Admin only.'
+    });
   }
 
-  jwt.verify(token, process.env.JWT_SECRET_KEY, (err, user) => {
-    if (err) {
-      return res.sendStatus(403);
-    }
-    req.user = user;
-    next();
-  });
+  next();
 };

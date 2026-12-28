@@ -1,52 +1,260 @@
-// const { Category } = require('../model/Category');
-const { default: mongoose } = require('mongoose');
+
+const mongoose = require('mongoose');
 const User = require('../model/UserSchema');
-const jwt = require('jsonwebtoken');
+const { Order } = require('../model/OrderSchema');
 
-exports.fetchUserById = async(req, res) => {
-
-  const authHeader = req.headers.authorization;
-  // console.log('Authorization Header:', req.headers.authorization);
-
-  if (!authHeader) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  const token = authHeader.split(' ')[1];
-  if (!token) {
-    return res.status(401).json({ error: "Unauthorized" });
-  }
-
-  // Verify the token
-  const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
-  const userId = decoded.userId;
-  // console.log(userId)
-
+// GET: Logged-in user's own profile
+exports.fetchUserById = async (req, res) => {
   try {
+    const user = await User.findById(req.user.userId)
+      .select('-password -resetPasswordToken');
 
-    if (!mongoose.Types.ObjectId.isValid(userId)) {
-      return res.status(400).json({ error: "Invalid user ID" });
-    }
-
-    const user = await User.findById(userId);
     if (!user) {
-      return res.status(404).json({ error: "User not found" });
+      return res.status(404).json({
+        message: 'User not found'
+      });
     }
-    // console.log('User:', user);
 
-    res.status(200).json({ user, message: 'User from backend' });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
+    res.status(200).json({
+      user,
+      message: 'User fetched successfully'
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: error.message
+    });
   }
 };
 
-exports.updateUser = async (req, res) => {
-  const { id } = req.params;
-  // console.log(id)
+// GET: All customers with pagination and search
+exports.fetchAllUsers = async (req, res) => {
   try {
-    const user = await User.findByIdAndUpdate(id, req.body, { new: true });
-    res.status(200).json({user,message:'User Updated successfully'});
-  } catch (err) {
-    res.status(400).json(err);
+    const page = Math.max(Number(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 100);
+    const search = req.query.search?.trim() || '';
+    const status = req.query.status || 'all';
+
+    const query = { role: 'user' };
+
+    if (search) {
+      query.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { email: { $regex: search, $options: 'i' } },
+        { phone: { $regex: search, $options: 'i' } }
+      ];
+    }
+
+    if (status === 'active') {
+      query.isBlocked = false;
+    } else if (status === 'blocked') {
+      query.isBlocked = true;
+    }
+
+    const totalUsers = await User.countDocuments(query);
+
+    const users = await User.find(query)
+      .select('-password -resetPasswordToken')
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean();
+
+    const userIds = users.map(user => user._id);
+
+    const orderCounts = await Order.aggregate([
+      { $match: { user: { $in: userIds } } },
+      {
+        $group: {
+          _id: '$user',
+          totalOrders: { $sum: 1 }
+        }
+      }
+    ]);
+
+    const countMap = new Map(
+      orderCounts.map(item => [
+        String(item._id),
+        item.totalOrders
+      ])
+    );
+
+    const usersWithOrders = users.map(user => ({
+      ...user,
+      totalOrders: countMap.get(String(user._id)) || 0
+    }));
+
+    res.status(200).json({
+      users: usersWithOrders,
+      totalUsers,
+      totalPages: Math.ceil(totalUsers / limit),
+      currentPage: page
+    });
+  } catch (error) {
+    res.status(500).json({
+      message: error.message
+    });
+  }
+};
+
+// GET: Single customer details
+exports.getUserDetails = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+
+    const user = await User.findOne({
+      _id: id,
+      role: 'user'
+    }).select('-password -resetPasswordToken');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({ user });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// PATCH: Update customer details
+exports.updateUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+
+    const allowedFields = ['name', 'email', 'phone', 'addresses'];
+    const updateData = {};
+
+    allowedFields.forEach(field => {
+      if (req.body[field] !== undefined) {
+        updateData[field] = req.body[field];
+      }
+    });
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({
+        message: 'No valid fields to update'
+      });
+    }
+
+    const user = await User.findOneAndUpdate(
+      { _id: id, role: 'user' },
+      { $set: updateData },
+      { new: true, runValidators: true }
+    ).select('-password -resetPasswordToken');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      user,
+      message: 'User updated successfully'
+    });
+  } catch (error) {
+    res.status(error.code === 11000 ? 409 : 400).json({
+      message: error.code === 11000
+        ? 'Email already exists'
+        : error.message
+    });
+  }
+};
+
+// PATCH: Block or unblock customer
+exports.toggleBlockUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isBlocked } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+
+    if (typeof isBlocked !== 'boolean') {
+      return res.status(400).json({
+        message: 'isBlocked must be true or false'
+      });
+    }
+
+    const user = await User.findOneAndUpdate(
+      { _id: id, role: 'user' },
+      { $set: { isBlocked } },
+      { new: true }
+    ).select('-password -resetPasswordToken');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      user,
+      message: isBlocked ? 'User blocked successfully' : 'User unblocked successfully'
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// DELETE: Delete customer account
+exports.deleteUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+
+    const user = await User.findOneAndDelete({
+      _id: id,
+      role: 'user'
+    });
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    res.status(200).json({
+      message: 'User deleted successfully'
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
+  }
+};
+
+// GET: Particular customer's order history
+exports.fetchUserOrders = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+
+    const user = await User.findOne({
+      _id: id,
+      role: 'user'
+    }).select('_id');
+
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+
+    const orders = await Order.find({ user: id })
+      .sort({ createdAt: -1 });
+
+    res.status(200).json({
+      orders,
+      totalOrders: orders.length,
+      message: 'User orders fetched successfully'
+    });
+  } catch (error) {
+    res.status(500).json({ message: error.message });
   }
 };
