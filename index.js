@@ -21,18 +21,11 @@ const databaseUrl = process.env.DATABASE_URL;
 app.use(express.json());// to parse req.body 
 
 app.use(cookieParser());
-app.use(
-  cors({
-    origin: [
-      'http://localhost:3000',
-      'http://localhost:5173',
-      // yahan apni live frontend website ka URL bhi add karna
-      // 'https://tumhari-website.com'
-    ],
-    credentials: true,   // <-- YE SABSE IMPORTANT HAI
-    exposedHeaders: ['X-Total-Count'],
-  })
-);
+app.use(cors({
+  origin: ['http://localhost:3000', 'http://localhost:5173'],
+  credentials: true,
+  exposedHeaders: ['X-Total-Count'],
+}));
 app.use('/auth',authRoute)
 app.use('/cart',  cartRoute);
 app.use('/users',  usersroute);
