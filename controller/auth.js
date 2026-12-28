@@ -59,7 +59,12 @@ exports.createUser = async (req, resp) => {
       const token = jwt.sign({ userId: user._id }, process.env.JWT_SECRET_KEY, { expiresIn: '1d' }); 
 
       // Set the token in a cookie
-      resp.cookie('token', token, { expires:new Date(Date.now() + 25892000000),httpOnly: true, });
+      resp.cookie('token', token, {
+  expires: new Date(Date.now() + 24 * 60 * 60 * 1000), // 1 din, token bhi 1d ka hai
+  httpOnly: true,
+  sameSite: 'none',  // localhost -> Render cross-site ke liye
+  secure: true,      // Render https hai isliye
+});
 
       return resp.status(200).json({ success: "Logged in successfully", user,token });
         } else {
@@ -79,14 +84,16 @@ exports.createUser = async (req, resp) => {
     }
   };
 
-  exports.logout = async (req, res) => {
-    res
-      .cookie('jwt', null, {
-        expires: new Date(Date.now()),
-        httpOnly: true,
-      })
-      .sendStatus(200)
-  };
+exports.logout = async (req, res) => {
+  res
+    .cookie('token', '', {
+      expires: new Date(Date.now()),
+      httpOnly: true,
+      sameSite: 'none',
+      secure: true,
+    })
+    .sendStatus(200)
+};
 
   exports.resetPasswordRequest = async (req, res) => {
     try {
