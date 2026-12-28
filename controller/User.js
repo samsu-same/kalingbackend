@@ -4,57 +4,7 @@ const User = require('../model/UserSchema');
 const { Order } = require('../model/OrderSchema');
 
 
-const User = require('../model/UserSchema');
 
-exports.fetchAllUsers = async (req, res) => {
-  try {
-    const page = Math.max(1, parseInt(req.query.page) || 1);
-    const limit = Math.max(1, parseInt(req.query.limit) || 10);
-    const skip = (page - 1) * limit;
-
-    const { search = '', status = 'all' } = req.query;
-
-    const filter = {};
-
-    if (search.trim()) {
-      const searchRegex = new RegExp(search.trim(), 'i');
-
-      filter.$or = [
-        { name: searchRegex },
-        { email: searchRegex },
-        { phone: searchRegex }
-      ];
-    }
-
-    // Is filter ke liye User schema mein isBlocked field honi chahiye.
-    if (status === 'active') filter.isBlocked = false;
-    if (status === 'blocked') filter.isBlocked = true;
-
-    const [users, totalUsers] = await Promise.all([
-      User.find(filter)
-        .select('-password -resetPasswordToken')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit),
-
-      User.countDocuments(filter)
-    ]);
-
-    res.status(200).json({
-      users,
-      totalUsers,
-      totalPages: Math.ceil(totalUsers / limit),
-      currentPage: page
-    });
-
-  } catch (error) {
-    console.error('Fetch all users error:', error);
-    res.status(500).json({
-      message: 'Failed to fetch users',
-      error: error.message
-    });
-  }
-};
 // GET: Logged-in user's own profile
 exports.fetchUserById = async (req, res) => {
   try {
@@ -86,7 +36,7 @@ exports.fetchAllUsers = async (req, res) => {
     const search = req.query.search?.trim() || '';
     const status = req.query.status || 'all';
 
-    const query = { role: 'user' };
+    const query = { role: 'user' , isDeleted: false};
 
     if (search) {
       query.$or = [
@@ -260,23 +210,37 @@ exports.deleteUser = async (req, res) => {
     const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: 'Invalid user ID' });
+      return res.status(400).json({
+        message: 'Invalid user ID'
+      });
     }
 
-    const user = await User.findOneAndDelete({
-      _id: id,
-      role: 'user'
-    });
+    const user = await User.findOneAndUpdate(
+      {
+        _id: id,
+        role: 'user',
+        isDeleted: false
+      },
+      {
+        $set: { isDeleted: true }
+      },
+      { new: true }
+    );
 
     if (!user) {
-      return res.status(404).json({ message: 'User not found' });
+      return res.status(404).json({
+        message: 'User not found'
+      });
     }
 
     res.status(200).json({
-      message: 'User deleted successfully'
+      message: 'Customer deleted successfully'
     });
+
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    res.status(500).json({
+      message: error.message
+    });
   }
 };
 
