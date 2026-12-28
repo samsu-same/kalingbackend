@@ -15,7 +15,7 @@ const {
 const {
   authenticateToken,
   authorizeAdmin
-} = require('../middleware/auth');
+} = require('../middlleware/authenticateToken');
 
 // Existing user's own profile
 router.get('/user', authenticateToken, fetchUserById);
