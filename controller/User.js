@@ -36,7 +36,14 @@ exports.fetchAllUsers = async (req, res) => {
     const search = req.query.search?.trim() || '';
     const status = req.query.status || 'all';
 
-    const query = { role: 'user' , isDeleted: false};
+    // purani
+// const query = { role: 'user' , isDeleted: false};
+
+// nayi
+const query = { 
+  role: { $ne: 'admin' },      // admin ko chhod ke sab
+  isDeleted: { $ne: true }     // deleted ko chhod ke sab, field na ho toh bhi chalega
+};
 
     if (search) {
       query.$or = [
